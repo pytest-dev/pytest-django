@@ -77,8 +77,18 @@ Tests requiring multiple databases
 If you don't specify ``databases``, only the default database is requested.
 To request all databases, you may use the shortcut ``'__all__'``.
 
+pytest-django sets up the aliases requested across all selected tests.
+By default, a separate ``other`` test database depends on ``default`` for
+`test database creation`_. To run the example on its own, request both
+aliases. Requesting only ``other`` can raise
+``Circular dependency in TEST[DEPENDENCIES]``. If ``other`` can be created
+independently, set ``DEPENDENCIES`` to ``[]`` in its ``TEST`` settings.
+The test can then use ``databases=['other']``.
+
 For details see :attr:`django.test.TransactionTestCase.databases` and
 :attr:`django.test.TestCase.databases`.
+
+.. _test database creation: https://docs.djangoproject.com/en/stable/topics/testing/advanced/#controlling-creation-order-for-test-databases
 
 
 ``--reuse-db`` - reuse the testing database between test runs
