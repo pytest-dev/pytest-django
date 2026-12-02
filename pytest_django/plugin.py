@@ -309,7 +309,7 @@ def pytest_load_initial_conftests(
         "variables (if --fail-on-template-vars is used).",
     )
 
-    options = parser.parse_known_args(args)
+    options, unknown_args = parser.parse_known_and_unknown_args(args)
 
     # pytest still imports the initial conftests for `--help`/`--version`, so
     # Django is set up for them as well. Otherwise a conftest with top-level
@@ -322,7 +322,12 @@ def pytest_load_initial_conftests(
     early_config.stash[blocking_manager_key] = DjangoDbBlocker(_ispytest=True)
 
     try:
-        _initialize_django(early_config, options, report_header)
+        _initialize_django(
+            early_config,
+            options,
+            [*options.file_or_dir, *(arg for arg in unknown_args if not arg.startswith("-"))],
+            report_header,
+        )
     except Exception:
         # `--help`/`--version` never run tests, so they must keep working on a
         # broken configuration (issue #235); a real run still fails loudly.
@@ -333,6 +338,7 @@ def pytest_load_initial_conftests(
 def _initialize_django(
     early_config: pytest.Config,
     options: argparse.Namespace,
+    collection_paths: list[str],
     report_header: list[str],
 ) -> None:
     """Configure and set up Django from the pytest options/ini/environment.
@@ -345,7 +351,7 @@ def _initialize_django(
     )
 
     if django_find_project:
-        _django_project_scan_outcome = _add_django_project_to_path(options.file_or_dir)
+        _django_project_scan_outcome = _add_django_project_to_path(collection_paths)
     else:
         _django_project_scan_outcome = PROJECT_SCAN_DISABLED
 
