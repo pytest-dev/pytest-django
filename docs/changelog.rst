@@ -9,6 +9,13 @@ Compatibility
 
 * Official Django 6.1 support.
 
+Bugfixes
+^^^^^^^^
+
+* Fixed database setup and transaction handling when requesting ``db`` or
+  ``transactional_db`` via ``request.getfixturevalue()``
+  (`#1157 <https://github.com/pytest-dev/pytest-django/issues/1157>`__).
+
 v4.14.0 (2026-08-10)
 --------------------
 
