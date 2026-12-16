@@ -518,7 +518,7 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
 
 
 def pytest_unconfigure(config: pytest.Config) -> None:
-    # Undo the block() in _setup_django(), if it happenned.
+    # Undo the block() in _setup_django(), if it happened.
     # It's also possible the user forgot to call restore().
     # We can warn about it, but let's just clean it up.
     if blocking_manager_key in config.stash:
@@ -620,7 +620,7 @@ def _django_setup_unittest(
         TestCaseFunction.runtest = non_debugging_runtest  # type: ignore[method-assign]
 
         # Don't set up the DB if the unittest does not require DB.
-        # The `databases` propery seems like the best indicator for that.
+        # The `databases` property seems like the best indicator for that.
         if request.cls.databases:
             request.getfixturevalue("django_db_setup")
             db_unblock = django_db_blocker.unblock()
