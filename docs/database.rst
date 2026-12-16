@@ -46,6 +46,25 @@ tests from each other.  This is the same way the standard Django
 you to keep the test databases configured across different test runs.
 
 
+Database access in doctests
+---------------------------
+
+When running doctests with pytest, use ``getfixture("db")`` before any
+database access. Assigning ``pytestmark`` inside a doctest does not enable
+database access, because pytest has already collected the test.
+
+For example, with a SQLite test database:
+
+.. code-block:: pycon
+
+   >>> getfixture("db")
+   >>> from django.db import connection
+   >>> with connection.cursor() as cursor:
+   ...     _ = cursor.execute("SELECT 1")
+   ...     cursor.fetchone()
+   (1,)
+
+
 Testing transactions
 --------------------
 
