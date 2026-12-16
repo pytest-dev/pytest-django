@@ -97,6 +97,65 @@ test``, that you might be used to:
 Do you have problems with pytest not finding your code? See the FAQ
 :ref:`faq-import-error`.
 
+Example: Testing Django's polls app
+-----------------------------------
+
+If you have finished `part 5 of the Django tutorial
+<https://docs.djangoproject.com/en/stable/intro/tutorial05/>`_, you can keep
+your existing ``TestCase`` classes and add these functions in
+``polls/test_questions.py``. Use ``mysite.settings`` in step 2 if you followed
+the tutorial's project layout.
+
+First, check when a question counts as recent. The
+``@pytest.mark.parametrize`` decorator runs the test once for each case.
+Constructing a ``Question`` without saving it doesn't require database access.
+
+.. code-block:: python
+
+    from datetime import timedelta
+
+    import pytest
+    from django.urls import reverse
+    from django.utils import timezone
+
+    from polls.models import Question
+
+
+    @pytest.mark.parametrize(
+        "hours, expected", [(-48, False), (-1, True), (1, False)]
+    )
+    def test_recent_question(hours, expected):
+        question = Question(pub_date=timezone.now() + timedelta(hours=hours))
+        assert question.was_published_recently() is expected
+
+Next, check that the index shows a published question but hides a future
+one. This test saves questions and the view queries them, so it needs the
+:func:`pytest.mark.django_db` mark. Request the :fixture:`client` fixture
+as a function argument instead of using ``self.client``.
+
+.. code-block:: python
+
+    @pytest.mark.django_db
+    def test_index_shows_only_published_questions(client):
+        now = timezone.now()
+        published = Question.objects.create(
+            question_text="Tea or coffee?", pub_date=now - timedelta(days=1)
+        )
+        Question.objects.create(
+            question_text="Milk or sugar?", pub_date=now + timedelta(days=1)
+        )
+
+        response = client.get(reverse("polls:index"))
+
+        assert response.status_code == 200
+        assert list(response.context["latest_question_list"]) == [published]
+
+Run both examples from the directory containing ``manage.py``:
+
+.. code-block:: bash
+
+    pytest polls/test_questions.py
+
 Next steps
 ----------
 
