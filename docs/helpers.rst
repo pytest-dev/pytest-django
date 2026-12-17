@@ -450,6 +450,39 @@ If you use type annotations, you can annotate the fixture like this::
         ...
 
 
+Isolating uploaded files
+""""""""""""""""""""""""
+
+Use ``settings`` with pytest's ``tmp_path`` fixture to give each test its
+own ``MEDIA_ROOT``. For tests that use Django's default
+filesystem storage, this keeps uploads out of the application's media
+directory and lets tests running in parallel use the same filenames.
+
+Define a fixture in ``conftest.py`` and request it in tests that write media::
+
+    import pytest
+
+
+    @pytest.fixture
+    def media_root(settings, tmp_path):
+        settings.MEDIA_ROOT = tmp_path
+        return tmp_path
+
+For example, save a file using Django's default storage and check where it
+was written::
+
+    from django.core.files.base import ContentFile
+    from django.core.files.storage import default_storage
+
+
+    def test_save_upload(media_root):
+        filename = default_storage.save("upload.txt", ContentFile(b"hello"))
+        assert (media_root / filename).read_bytes() == b"hello"
+
+If your application uses a custom storage backend that ignores
+``MEDIA_ROOT``, override its configuration for tests instead.
+
+
 .. fixture:: django_assert_num_queries
 
 ``django_assert_num_queries``
