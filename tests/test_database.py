@@ -50,6 +50,30 @@ def non_zero_sequences_counter(db: None) -> None:  # noqa: ARG001
     item_2.delete()
 
 
+def test_indirect_database_fixture(django_pytester: DjangoPytester) -> None:
+    django_pytester.create_test_module(
+        """
+        import pytest
+        from django.db import connection
+        from .app.models import Item
+
+        @pytest.fixture
+        def db_access(request):
+            request.getfixturevalue(request.param)
+            return request.param
+
+        @pytest.mark.parametrize("db_access", ["db", "transactional_db"], indirect=True)
+        def test_transactions(db_access):
+            if connection.features.supports_transactions:
+                assert connection.in_atomic_block is (db_access == "db")
+            Item.objects.create(name="example")
+        """
+    )
+
+    result = django_pytester.runpytest_subprocess("-v")
+    result.assert_outcomes(passed=2)
+
+
 class TestDatabaseFixtures:
     """Tests for the different database fixtures."""
 

@@ -376,11 +376,21 @@ def _set_suffix_to_test_databases(suffix: str) -> None:
         db_settings["TEST"]["NAME"] = f"{test_name}_{suffix}"
 
 
+def _request_db(request: pytest.FixtureRequest, *, transactional: bool) -> None:
+    # A fixture requested through getfixturevalue() is not in fixturenames
+    # until it returns. Make its requirements visible before database setup.
+    if request.fixturename not in request.fixturenames and not request.node.get_closest_marker(
+        "django_db"
+    ):
+        request.applymarker(pytest.mark.django_db(transaction=transactional))
+    request.getfixturevalue("_django_db_helper")
+
+
 # ############### User visible fixtures ################
 
 
 @pytest.fixture
-def db(_django_db_helper: None) -> None:
+def db(request: pytest.FixtureRequest) -> None:
     """Require a django test database.
 
     This database will be setup with the default fixtures and will have
@@ -393,11 +403,11 @@ def db(_django_db_helper: None) -> None:
     If both ``db`` and ``transactional_db`` are requested,
     ``transactional_db`` takes precedence.
     """
-    # The `_django_db_helper` fixture checks if `db` is requested.
+    _request_db(request, transactional=False)
 
 
 @pytest.fixture
-def transactional_db(_django_db_helper: None) -> None:
+def transactional_db(request: pytest.FixtureRequest) -> None:
     """Require a django test database with transaction support.
 
     This will re-initialise the django database for each test and is
@@ -409,7 +419,7 @@ def transactional_db(_django_db_helper: None) -> None:
     If both ``db`` and ``transactional_db`` are requested,
     ``transactional_db`` takes precedence.
     """
-    # The `_django_db_helper` fixture checks if `transactional_db` is requested.
+    _request_db(request, transactional=True)
 
 
 @pytest.fixture
