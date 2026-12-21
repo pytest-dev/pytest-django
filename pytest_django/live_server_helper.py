@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import threading
 from typing import Any
 
 
@@ -12,7 +13,7 @@ class LiveServer:
 
     def __init__(self, addr: str, *, start: bool = True) -> None:
         from django.db import connections
-        from django.test.testcases import LiveServerThread
+        from django.test.testcases import LiveServerThread, ThreadedWSGIServer
         from django.test.utils import modify_settings
 
         liveserver_kwargs: dict[str, Any] = {}
@@ -42,7 +43,32 @@ class LiveServer:
             host = addr
         else:
             liveserver_kwargs["port"] = int(port)
-        self.thread = LiveServerThread(host, **liveserver_kwargs)
+        thread_cls = LiveServerThread
+        if connections_override:
+            # In-memory SQLite shares one DatabaseWrapper and sqlite3 connection
+            # across request threads via connections_override. Serialize WSGI
+            # calls so concurrent requests do not interleave cursors or
+            # transaction state on that connection.
+            class _SerializedWSGIServer(ThreadedWSGIServer):
+                def __init__(self, *args: Any, **kwargs: Any) -> None:
+                    super().__init__(*args, **kwargs)
+                    self._request_lock = threading.Lock()
+
+                def set_app(self, application: Any) -> None:
+                    lock = self._request_lock
+
+                    def serialized_app(environ: Any, start_response: Any) -> Any:
+                        with lock:
+                            return application(environ, start_response)
+
+                    super().set_app(serialized_app)
+
+            class _SerializedLiveServerThread(LiveServerThread):
+                server_class = _SerializedWSGIServer
+
+            thread_cls = _SerializedLiveServerThread
+
+        self.thread = thread_cls(host, **liveserver_kwargs)
 
         self._live_server_modified_settings = modify_settings(
             ALLOWED_HOSTS={"append": host},
