@@ -10,7 +10,7 @@ import os
 import socket
 from collections.abc import Generator
 from contextlib import contextmanager
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 from urllib.error import HTTPError
 from urllib.request import urlopen
 
@@ -626,6 +626,127 @@ class TestLiveServer:
         )
 
         django_pytester.runpytest_subprocess(f"--liveserver=localhost:{port}")
+
+
+class TestLiveServerSqliteInMemory:
+    db_settings: ClassVar = {
+        "default": {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": ":memory:",
+        }
+    }
+
+    @pytest.mark.django_project(
+        extra_settings="""
+        INSTALLED_APPS = [
+            'django.contrib.auth',
+            'django.contrib.contenttypes',
+            'django.contrib.sessions',
+            'django.contrib.sites',
+            'tpkg.app',
+        ]
+        ROOT_URLCONF = 'tpkg.app.urls'
+        ALLOWED_HOSTS = ['*']
+        STATIC_URL = '/static/'
+        MEDIA_URL = '/media/'
+        USE_TZ = True
+        """
+    )
+    def test_concurrent_requests_after_transactional_db(
+        self,
+        django_pytester: DjangoPytester,
+    ) -> None:
+        django_pytester.create_app_file(
+            """
+            import time
+
+            from django.db import transaction
+            from django.http import HttpResponse
+
+            from .models import Item
+
+
+            def session_read(request):
+                return HttpResponse(request.session.get("who", "MISSING"))
+
+
+            def write_sleep_read(request):
+                name = request.GET["name"]
+                with transaction.atomic():
+                    Item.objects.create(name=name)
+                    time.sleep(0.01)
+                    count = Item.objects.filter(name=name).count()
+                return HttpResponse(str(count))
+            """,
+            "views.py",
+        )
+        django_pytester.create_app_file(
+            """
+            from django.urls import path
+
+            from . import views
+
+            urlpatterns = [
+                path("session_read/", views.session_read),
+                path("write_sleep/", views.write_sleep_read),
+            ]
+            """,
+            "urls.py",
+        )
+        django_pytester.create_test_module(
+            """
+            import concurrent.futures
+            from urllib.request import Request, urlopen
+
+            from django.contrib.sessions.backends.db import SessionStore
+
+            from .app.models import Item
+
+
+            def test_transactional(transactional_db):
+                Item.objects.create(name="from_t1")
+                assert Item.objects.count() == 1
+
+
+            def test_live_server_concurrent_requests(live_server):
+                assert Item.objects.count() == 0
+                session = SessionStore()
+                session["who"] = "ok"
+                session.create()
+                session_key = session.session_key
+
+                def fetch_session(_):
+                    req = Request(
+                        f"{live_server}/session_read/",
+                        headers={"Cookie": f"sessionid={session_key}"},
+                    )
+                    return urlopen(req, timeout=5).read().decode()
+
+                with concurrent.futures.ThreadPoolExecutor(max_workers=16) as executor:
+                    results = list(executor.map(fetch_session, range(60)))
+                assert set(results) == {"ok"}
+
+                def fetch_write(i):
+                    return urlopen(
+                        f"{live_server}/write_sleep/?name=item_{i}",
+                        timeout=5,
+                    ).read().decode()
+
+                with concurrent.futures.ThreadPoolExecutor(max_workers=16) as executor:
+                    write_results = list(executor.map(fetch_write, range(40)))
+                assert set(write_results) == {"1"}
+                assert Item.objects.count() == 40
+            """
+        )
+
+        result = django_pytester.runpytest_subprocess("--liveserver=127.0.0.1", "--tb=short", "-v")
+        assert result.ret == 0
+        result.stdout.fnmatch_lines(
+            [
+                "*test_transactional*PASSED*",
+                "*test_live_server_concurrent_requests*PASSED*",
+            ]
+        )
 
 
 @pytest.mark.parametrize("username_field", ["email", "identifier"])
