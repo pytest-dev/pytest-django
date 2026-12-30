@@ -38,6 +38,70 @@ locale, put the following code in your project's
     def set_default_language():
         activate('en')
 
+How can I isolate Django's cache between tests?
+-----------------------------------------------
+
+Django `doesn't clear caches between tests
+<https://docs.djangoproject.com/en/stable/topics/testing/overview/#other-test-conditions>`_.
+A request in one test can count towards a rate limit in the next test,
+even when both tests use the ``django_db`` marker.
+
+To give each test that requests it a fresh default cache, add this fixture
+to ``conftest.py``:
+
+.. code-block:: python
+
+    from uuid import uuid4
+
+    import pytest
+
+
+    @pytest.fixture
+    def isolated_cache(settings):
+        settings.CACHES = {
+            **settings.CACHES,
+            "default": {
+                "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+                "LOCATION": uuid4().hex,
+            },
+        }
+
+Each unique ``LOCATION`` gives Django's in-memory cache a separate store.
+The :fixture:`settings` fixture restores the original configuration after
+each test. Other cache aliases keep their existing configuration.
+
+For example, this `Django REST framework
+<https://www.django-rest-framework.org/api-guide/throttling/>`_ test sends
+two requests from the same IP address in each case. Each case gets its own
+request allowance, and the second request in each case is throttled:
+
+.. code-block:: python
+
+    import pytest
+    from rest_framework.response import Response
+    from rest_framework.test import APIRequestFactory
+    from rest_framework.throttling import AnonRateThrottle
+    from rest_framework.views import APIView
+
+
+    class OncePerMinute(AnonRateThrottle):
+        rate = "1/min"
+
+
+    class Endpoint(APIView):
+        throttle_classes = [OncePerMinute]
+
+        def get(self, request):
+            return Response({"ok": True})
+
+
+    @pytest.mark.parametrize("path", ["/first/", "/second/"])
+    def test_throttling(path, isolated_cache):
+        factory = APIRequestFactory()
+        view = Endpoint.as_view()
+        assert view(factory.get(path)).status_code == 200
+        assert view(factory.get(path)).status_code == 429
+
 .. _faq-tests-not-being-picked-up:
 
 My tests are not being found. Why?
