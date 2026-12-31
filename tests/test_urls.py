@@ -18,6 +18,27 @@ def test_urls_client(client) -> None:
     assert force_str(response.content) == "Overridden urlconf works!"
 
 
+def test_urls_without_root_urlconf(django_pytester: DjangoPytester) -> None:
+    django_pytester.makepyfile(myurls="urlpatterns = []")
+    django_pytester.create_test_module(
+        """
+        import pytest
+        from django.conf import settings
+        from django.urls import get_resolver
+
+        @pytest.mark.urls("myurls")
+        def test_override():
+            assert get_resolver().urlconf_name == "myurls"
+
+        def test_restored():
+            assert not hasattr(settings, "ROOT_URLCONF")
+        """,
+    )
+
+    result = django_pytester.runpytest_subprocess()
+    result.assert_outcomes(passed=2)
+
+
 @pytest.mark.django_project(
     extra_settings="""
     ROOT_URLCONF = "empty"
