@@ -680,25 +680,17 @@ def django_mail_dnsname() -> str:
 def _django_set_urlconf(request: pytest.FixtureRequest) -> Generator[None]:
     """Apply the @pytest.mark.urls marker, internal to pytest-django."""
     marker: pytest.Mark | None = request.node.get_closest_marker("urls")
-    if marker:
-        skip_if_no_django()
-        import django.conf
-        from django.urls import clear_url_caches, set_urlconf
+    if not marker:
+        yield
+        return
 
-        urls = validate_urls(marker)
-        original_urlconf = django.conf.settings.ROOT_URLCONF
-        django.conf.settings.ROOT_URLCONF = urls
-        clear_url_caches()
-        set_urlconf(None)
+    skip_if_no_django()
+    from django.test import override_settings
 
-    yield
-
-    if marker:
-        django.conf.settings.ROOT_URLCONF = original_urlconf
-        # Copy the pattern from
-        # https://github.com/django/django/blob/main/django/test/signals.py#L152
-        clear_url_caches()
-        set_urlconf(None)
+    # Django clears the URL caches on both entry and exit, even when
+    # the project has no ROOT_URLCONF setting to restore.
+    with override_settings(ROOT_URLCONF=validate_urls(marker)):
+        yield
 
 
 @pytest.fixture(autouse=True)

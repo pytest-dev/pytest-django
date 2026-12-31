@@ -9,6 +9,12 @@ Compatibility
 
 * Official Django 6.1 support.
 
+Bugfixes
+^^^^^^^^
+
+* Fixed ``@pytest.mark.urls`` raising ``AttributeError`` in projects that
+  do not define ``ROOT_URLCONF``.
+
 v4.14.0 (2026-08-10)
 --------------------
 
